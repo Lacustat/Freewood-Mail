@@ -2,7 +2,7 @@
 
 Die vollständige bisherige Beschreibung mit allen Versionseinträgen (vorher README.md). The complete previous description with all version entries (formerly README.md). Kurzfassung · Summary: [README.md](README.md).
 
-**Deutsch & English · German & English.** Autor · Author: Lacustat. Version 0.3.3 · Interface 16001 (World of Warcraft: Forever).
+**Deutsch & English · German & English.** Autor · Author: Lacustat. Version 0.4.0 · Interface 16001 (World of Warcraft: Forever).
 
 ![Mail](https://github.com/Lacustat/Freewood-OctoWoW-Bilder/blob/main/mail.jpg)
 
@@ -20,7 +20,7 @@ Ein eigenes Briefkasten-Fenster (optional, standardmäßig aus): alles oder Ausg
 - Einschalten: Einstellungen > Briefkasten > „Normalen Briefkasten ersetzen“ oder `/fwmail on` (`/fwmail off` schaltet zurück). Das normale Fenster bleibt unsichtbar offen, damit Brett-Aufträge weiter funktionieren.
 - Posteingang: „Alles öffnen“ oder „Nur Ausgewählte“. Ein Taschenplatz bleibt immer frei. Geleerte Briefe werden entfernt und vorher im Archiv gesichert (suchbar, Aufbewahrungsdauer einstellbar).
 - Nachnahme-Briefe werden nie automatisch genommen („Zahlen und nehmen“ mit zweitem Klick). „Löschen“ löscht sie nie, sondern schickt sie an den Absender zurück.
-- Senden: Empfänger mit Liste der letzten, Betreff, Text, Items, Gold, Nachnahme; mehrere Items werden als mehrere Briefe nacheinander gesendet, das Tempo passt sich dem Server an.
+- Senden: Empfänger mit Liste der letzten, Betreff, Text, Items, Gold, Nachnahme; bis zu 12 Items in einem Brief (mehr Items gehen als mehrere Briefe nacheinander).
 - Mailinglisten: pro Charakter Name und Items, „automatisch beim Öffnen senden“ und „Gold über … senden“. Für Brett-Aufträge reservierte Items werden nicht verschickt.
 - Brett-Briefe: Mit Creator und Brett wird der Brief eines Brett-Auftrags im Freewood-Briefkasten vorbereitet und automatisch gesendet, sobald alles stimmt (abschaltbar).
 
@@ -40,6 +40,7 @@ Den Ordner `Freewood-Mail` nach `World of Warcraft\_forever_\Interface\AddOns\` 
 
 - Aus der OctoWoW-Version übernommen (nur Code). Im Spiel noch nicht geprüft; die Anbindung an Brett ist noch nicht vollständig (Brett hat in Forever noch den älteren Stand).
 - Mail ersetzt keine Blizzard-Funktionen mehr (`DeleteInboxItem`, `UseContainerItem`): Das verursachte auf Forever „Freewood-Mail wurde blockiert“ beim Benutzen von Items. Dadurch gibt es keinen Rechtsklick-Anhängen mehr (Items per Ziehen oder „Items hinzufügen“) und keinen Schutz vor dem Löschen von Nachnahme-Briefen im Blizzard-Fenster. Unser eigenes Fenster schützt Nachnahme-Briefe weiterhin.
+- 0.4.0: Senden wie im Spiel: bis zu 12 Items in einem Brief, ohne Prüfen und Warten (mehr Items = mehrere Briefe, Nachnahme nur mit einem Brief). Mailinglisten bündeln ebenfalls 12 Items je Brief. Nach dem Senden ist die Liste der Anhänge leer. Neu: Archiv „Gesendet“ (in den Einstellungen einschaltbar, standardmäßig aus) für alle Briefe – Freewood-Fenster, Spiel-Fenster, Mailinglisten und Brett-Briefe – mit Empfänger, Items, Gold und Nachnahme. Aufbewahrung beider Archive: 30, 60, 90, 180 oder 365 Tage oder für immer. Neu: große Ansicht (Knopf mit Rechteck oben rechts) mit drei Spalten: Ordner (Neue Mail, Posteingang, Archiv: Eingang / Gesendet, Mailinglisten), Liste und Inhalt; 990 × 840, auf kleinen Bildschirmen passend verkleinert, im Legion-Design mit dem normalen Aussehen. Neue Datei: Spiel komplett neu starten. Im Spiel ungeprüft.
 - 0.3.3: Mailinglisten und Senden finden jetzt auch Items in der Reagenzientasche (Tasche 5: Kräuter, Erze, Öle fehlten vorher und standen als „nicht in den Taschen“ da). Neu im Auswahlfenster: ein Ablege-Feld oben, ein Item aus den Taschen hineinziehen fügt es hinzu (Mailingliste: das Item; Senden: der erste freie Stapel). Im Spiel ungeprüft, ob Forever die Reagenzientasche hat.
 - 0.3.2: Behoben: „Alle nehmen“ und „Alle öffnen“ ließen bei mehreren gleichen Stapeln im Brief (z. B. 4x „Silberblatt x20“) den Rest liegen, weil der Brief nach jedem Nehmen gleich aussah und nach 3 Versuchen aufgegeben wurde. Die Versuche zählen jetzt je Zustand (Anzahl Anhänge und erster Platz).
 - 0.3.1: Behoben: Im normalen Design zeigte der Briefkasten beim ersten Öffnen die Grafik von „Legion der Affen“ dahinter, bis man auf Legion und zurück stellte. Frisch angelegte Teile werden jetzt sofort passend ein- oder ausgeblendet.
@@ -86,6 +87,7 @@ Copy the folder `Freewood-Mail` to `World of Warcraft\_forever_\Interface\AddOns
 
 - Taken over from the OctoWoW version (code only). Not yet verified in game; the link to Brett is not complete yet (Brett is still at the older state in Forever).
 - Mail no longer replaces Blizzard functions (`DeleteInboxItem`, `UseContainerItem`): that caused “Freewood-Mail was blocked” when using items on Forever. As a result there is no right-click attaching any more (drag items or use “Add items”) and no protection against deleting cash-on-delivery mails in the Blizzard window.
+- 0.4.0: Sending like the game: up to 12 items in one mail, without checks or waiting (more items = several mails, cash on delivery only with one mail). Mailing lists also bundle 12 items per mail. After sending, the attachment list is empty. New: "Sent" archive (switch on in the settings, off by default) for every mail – Freewood window, game window, mailing lists and board letters – with recipient, items, gold and cash on delivery. Retention of both archives: 30, 60, 90, 180 or 365 days or forever. New: large view (rectangle button at the top right) with three columns: folders (New mail, Inbox, Archive: Received / Sent, Mailing lists), list and content; 990 × 840, scaled down on small screens, uses the normal look in the Legion design. New file: restart the game completely. Not verified in game.
 - 0.3.3: Mailing lists and sending now also find items in the reagent bag (bag 5: herbs, ores, oils were missing and showed as "not in your bags"). New in the picker: a drop box at the top; dragging an item from your bags into it adds it (mailing list: the item; sending: the first free stack). Not verified in game whether Forever has the reagent bag.
 - 0.3.2: Fixed: "Take all" and "Open all" left the rest behind when a mail held several identical stacks (e.g. 4x "Silverleaf x20"), because the mail looked the same after each take and was given up after 3 tries. Tries now count per state (number of attachments and first slot).
 - 0.3.1: Fixed: in the normal design the mailbox showed the "Legion der Affen" artwork behind it on first opening, until you switched to Legion and back. Freshly created parts are now shown or hidden correctly right away.

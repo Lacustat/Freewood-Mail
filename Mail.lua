@@ -4,11 +4,12 @@
 --               - loescht und retourniert nie einen Brief; Nachnahme-Briefe und reine Briefe bleiben unberuehrt
 --               - ein Taschenplatz bleibt immer frei (Items bleiben sonst im Briefkasten)
 --               - nach jedem Schritt wird der Posteingang neu gelesen (die Nummern verschieben sich)
--- Senden        Empfaenger mit den letzten 5, mehrere Items (je Item ein Brief, nacheinander), Gold, Nachnahme
+-- Senden        Empfaenger mit den letzten 5, bis zu 12 Items je Brief (wie bei Blizzard, ATTACHMENTS_MAX_SEND), Gold, Nachnahme;
+--               mehr als 12 Items gehen als weitere Briefe raus (seit 0.4.0; vorher je Item ein Brief)
 -- Mailinglisten Namen mit Items, optional Gold-Ueberschuss und Automatik beim Oeffnen des Briefkastens
 --
--- Alle Sendungen laufen ueber dieselbe Warteschlange (Mail.send): ein Brief, dann auf MAIL_SEND_SUCCESS warten,
--- dann Pause, dann der naechste. Sie laufen nie, solange ein Brett-Auftrag einen Brief vorbereitet (BoardBusy).
+-- Alle Sendungen laufen ueber dieselbe Warteschlange (Mail.send): alle Anhaenge eines Briefs auf einmal anhaengen (ohne
+-- Pruefschleifen), senden, auf MAIL_SEND_SUCCESS warten, dann der naechste (von Hand geschriebene Briefe ohne Pause). Sie laufen nie, solange ein Brett-Auftrag einen Brief vorbereitet (BoardBusy).
 --
 -- Gespeichert: Account-weit Mail.db = { settings, recipients, lists }.
 
@@ -54,11 +55,13 @@ local Mail = FW:NewModule("Mail", {
     title = L.MAIL_TITLE,
     description = L.MAIL_DESC,
     defaults = {
-        settings = { replace = false, chat = true, cleanup = true, archiveDays = 0, boardAuto = true, guardDelete = false, codCheck = false, skin = "auto" },
+        settings = { replace = false, chat = true, cleanup = true, archiveDays = 0, boardAuto = true, guardDelete = false, codCheck = false, skin = "auto",
+            sentArchive = false, sentDays = 30, big = false },
         recipients = {},
         lists = {},
         archive = {},          -- entfernte Briefe, neueste zuerst
         sentSubjects = {},     -- Betreffe, die wir selbst ohne Text gesendet haben (Betreff -> Zeit)
+        sent = {},             -- seit 0.4.0: gesendete Briefe (Archiv "Gesendet", nur wenn eingeschaltet), neueste zuerst
     },
 })
 NS.Mail = Mail
@@ -555,17 +558,83 @@ function Mail:AddArchive(m, body)
     FW:Fire("MAIL_ARCHIVE_CHANGED")
 end
 
--- Archiv-Eintraege nach der eingestellten Zeit loeschen (0 = nie)
-function Mail:Purge()
-    local days = tonumber(self.db.settings.archiveDays) or 0
-    if days <= 0 then return 0 end
+-- Aufbewahrung (seit 0.4.0 fuer beide Archive): 30, 60, 90, 180, 365 Tage oder 0 = fuer immer
+Mail.KEEP_DAYS = { 30, 60, 90, 180, 365, 0 }
+local function ValidDays(v, default)
+    v = tonumber(v)
+    if v == nil then return default end
+    if v == 0 then return 0 end
+    if v < 30 then return 30 end   -- fruehere Werte 7 und 14: mindestens 30 Tage
+    return v
+end
+Mail.ValidDays = ValidDays
+
+local function PurgeList(a, days)
+    if not a or days <= 0 then return 0 end
     local limit = time() - days * 86400
-    local a, n = self.db.archive, 0
+    local n = 0
     for i = #a, 1, -1 do
         if (a[i].t or 0) < limit then table.remove(a, i) n = n + 1 end
     end
+    return n
+end
+
+-- Archiv-Eintraege nach der eingestellten Zeit loeschen (0 = nie)
+function Mail:Purge()
+    local st = self.db.settings
+    st.archiveDays = ValidDays(st.archiveDays, 0)
+    st.sentDays = ValidDays(st.sentDays, 30)
+    self.db.sent = self.db.sent or {}
+    local n = PurgeList(self.db.archive, st.archiveDays) + PurgeList(self.db.sent, st.sentDays)
     if n > 0 then FW:Fire("MAIL_ARCHIVE_CHANGED") end
     return n
+end
+
+------------------------------------------------------------------------
+-- Archiv "Gesendet" (seit 0.4.0): jeder Brief, den der Server angenommen hat (unser Fenster, Blizzard-Fenster,
+-- Versandlisten, Brett-Briefe). Wird beim Aufruf von SendMail gemerkt und erst bei MAIL_SEND_SUCCESS gespeichert.
+------------------------------------------------------------------------
+local MAX_SENT = 1000
+
+local function SelfName()
+    local W = FW.Whisper
+    local n = W and W.SelfName and W.SelfName() or (UnitName and UnitName("player"))
+    return type(n) == "string" and n or "?"
+end
+
+function Mail:CaptureSend(to, subject, body)
+    self.pendingSent = nil
+    if not (self.db and self.db.settings.sentArchive) then return nil end
+    local e = { t = time(), to = Mail.CleanName(to or ""), subject = subject or "", body = body or "", items = {}, char = SelfName() }
+    if GetSendMailItem then
+        for i = 1, Mail.MAX_SEND do
+            local ok, name, itemID, _, count, quality = pcall(GetSendMailItem, i)
+            if ok and name and name ~= "" then
+                e.items[#e.items + 1] = { id = tonumber(itemID), n = tonumber(count) or 1, name = name, q = tonumber(quality) }
+            end
+        end
+    end
+    local okM, money = pcall(GetSendMailMoney or function() return 0 end)
+    local okC, cod = pcall(GetSendMailCOD or function() return 0 end)
+    e.money = okM and tonumber(money) or 0
+    e.cod = okC and tonumber(cod) or 0
+    local s = self.send
+    if self.boardSending then e.kind = "board"
+    elseif s and s.current then e.kind = s.current.manual and "manual" or "list"
+    else e.kind = "blizzard" end
+    self.pendingSent = e
+    return e
+end
+
+function Mail:CommitSent()
+    local e = self.pendingSent
+    self.pendingSent = nil
+    if not e or not self.db.settings.sentArchive then return nil end
+    self.db.sent = self.db.sent or {}
+    table.insert(self.db.sent, 1, e)
+    while #self.db.sent > MAX_SENT do table.remove(self.db.sent) end
+    FW:Fire("MAIL_ARCHIVE_CHANGED")
+    return e
 end
 
 -- Leeren Brief entfernen: erst ins Archiv (ausser unseren eigenen Textlosen), dann loeschen.
@@ -932,19 +1001,6 @@ end
 
 Mail.ClearAttachment = ClearAttachment
 
-local function FindStack(item)
-    local fallback, lockedOne
-    for _, s in ipairs(Mail.BagStacks()) do
-        if s.id == item.id and not s.locked then
-            if s.count == item.count then return s end
-            fallback = fallback or s
-        elseif s.id == item.id then
-            lockedOne = lockedOne or s   -- gesperrt (Server arbeitet noch): PrepStep wartet kurz
-        end
-    end
-    return fallback or lockedOne
-end
-
 -- Das Blizzard-Postfach liegt unsichtbar unter unserem Fenster; Items legen sich nur in den Briefplatz, wenn dort der
 -- Senden-Reiter aktiv ist. Darum vor dem Anhaengen sicherstellen (wie im Creator-Modul).
 local function SendTabShown()
@@ -965,129 +1021,86 @@ local function SetMoney(job)
     if SetSendMailCOD then pcall(SetSendMailCOD, job.cod or 0) end
 end
 
--- Anhaengen in Schritten, weil der Server frisch bewegte Items kurz sperrt und den Anhang erst nach einer Pause zeigt
--- (so macht es auch das Creator-Modul): aufnehmen -> Pause -> Klick auf Platz 1 -> Pause -> pruefen, bis zu 3 Versuche.
--- Rueckgabe: "wait" (weiter), "ok" oder "fail", Grund
-local ATTACH_TRIES = 3
-local function PickupDiag(p)
-    local ginfo = _G.GetCursorInfo and tostring((_G.GetCursorInfo())) or "-"
-    local hasFn = _G.CursorHasItem and tostring(CursorHasItem()) or "keine Funktion"
-    local locked = "?"
-    for _, st in ipairs(Mail.BagStacks()) do
-        if st.bag == p.bag and st.slot == p.slot then locked = tostring(st.locked) end
-    end
-    return string.format("pickup, Senden-Reiter %s, Tasche %s/%s, gesperrt %s, CursorHasItem %s, GetCursorInfo %s",
-        SendTabShown() and "an" or "aus", tostring(p.bag), tostring(p.slot), locked, hasFn, ginfo)
-end
+-- Seit 0.4.0: alle Anhaenge eines Briefs auf einmal (wie ein Spieler, der zwoelfmal rechtsklickt), ohne Pruefschleifen.
+Mail.MAX_SEND = tonumber(_G.ATTACHMENTS_MAX_SEND) or 12
 
-local function PrepStep(p, now)
-    local job = p.job
-    if p.step == "pick" then
-        if not EnsureSendTab() and not p.tabSaid then
-            p.tabSaid = true
-            Trace("Senden-Reiter des Blizzard-Postfachs liess sich nicht aktivieren")
-        end
-        if CursorFilled() then pcall(ClearCursor) end
-        ClearAttachment()
-        local s = FindStack(job.item)
-        if not s then return "fail", "gone" end
-        if s.locked and now < (p.lockUntil or (now + 3)) then
-            p.lockUntil = p.lockUntil or (now + 3)
-            p.at = now + 0.2
-            return "wait"
-        end
-        pcall(ClearCursor)
-        p.bag, p.slot = s.bag, s.slot
-        -- Schnellster Weg zuerst: "Benutzen" (Rechtsklick), das Spiel haengt das Item bei offenem Senden-Reiter selbst an.
-        -- Hat das einmal geklappt, merkt sich der Mailer den Weg; klappt es nicht, geht es mit Aufnehmen/Klick weiter.
-        if not p.way and Mail.attachWay ~= "pick" then
-            local use = (C_Container and C_Container.UseContainerItem) or _G.UseContainerItem
-            if use then
-                p.way = "use"
-                local okUse, err = pcall(use, s.bag, s.slot)
-                if not okUse then Trace("Benutzen FEHLER: " .. tostring(err)) end
-                p.step, p.at = "usecheck", now + 0.5
-                return "wait"
+local function AttachedCount()
+    local n = 0
+    if not GetSendMailItem then return 0 end
+    for i = 1, Mail.MAX_SEND do
+        local ok, name = pcall(GetSendMailItem, i)
+        if ok and name and name ~= "" then n = n + 1 end
+    end
+    return n
+end
+Mail.AttachedCount = AttachedCount
+
+-- Alle Plaetze leeren (vor einem neuen Brief)
+local function ClearAll()
+    if _G.ClearSendMail then pcall(ClearSendMail) end
+    if AttachedCount() > 0 and ClickSendMailItemButton then
+        for i = 1, Mail.MAX_SEND do
+            local ok, name = pcall(GetSendMailItem, i)
+            if ok and name and name ~= "" then
+                pcall(ClickSendMailItemButton, i)
+                if CursorFilled() then pcall(ClearCursor) end
             end
         end
-        p.way = "pick"
-        pcall((C_Container and C_Container.PickupContainerItem) or PickupContainerItem, s.bag, s.slot)
-        if not ClickSendMailItemButton then pcall(ClearCursor) return "fail", "noapi" end
-        -- der Cursor zeigt das Item erst nach einer Pause (Antwort des Servers): erst dann pruefen
-        p.step, p.at = "pickcheck", now + 0.3
-        return "wait"
-    elseif p.step == "pickcheck" then
-        if CursorFilled() then
-            p.step, p.at = "click", now + 0.1
-            return "wait"
-        end
-        p.picks = (p.picks or 0) + 1
-        if p.picks >= ATTACH_TRIES then
-            -- Aufnehmen greift nicht: Rechtsklick-Weg (Benutzen) versuchen, das Spiel haengt das Item bei offenem Senden-Reiter selbst an
-            local use = (C_Container and C_Container.UseContainerItem) or _G.UseContainerItem
-            if use and not p.used then
-                p.used = true
-                pcall(ClearCursor)
-                local okUse, err = pcall(use, p.bag, p.slot)
-                Trace(string.format("Aufnehmen ohne Erfolg, Benutzen %s%s", okUse and "aufgerufen" or "FEHLER", okUse and "" or (": " .. tostring(err))))
-                p.step, p.at = "usecheck", now + 0.5
-                return "wait"
-            end
-            return "fail", PickupDiag(p)
-        end
-        Trace(string.format("Cursor leer nach Aufnehmen (Versuch %d von %d), nochmal", p.picks, ATTACH_TRIES))
-        p.step, p.at = "pick", now + 0.4
-        return "wait"
-    elseif p.step == "usecheck" then
-        if AttachedName() then
-            if Mail.attachWay ~= "use" then Trace("Anhaengen per Benutzen klappt, merke den Weg") end
-            Mail.attachWay = "use"
-            SetMoney(job)
-            return "ok"
-        end
-        if p.way == "use" and not p.used then
-            -- Benutzen hat nichts angehaengt: Aufnehmen und Klick probieren
-            Trace("Benutzen hat nichts angehaengt, versuche Aufnehmen")
-            p.way, p.step, p.at = "pick", "pick", now + 0.1
-            if Mail.attachWay == "use" then Mail.attachWay = nil end
-            return "wait"
-        end
-        return "fail", PickupDiag(p)
-    elseif p.step == "click" then
-        p.tries = p.tries + 1
-        -- Versuch 2 ohne Platznummer, falls der Client sie nicht kennt
-        if p.tries == 2 then pcall(ClickSendMailItemButton) else pcall(ClickSendMailItemButton, 1) end
-        p.step, p.at = "check", now + 0.35
-        return "wait"
-    else -- check
-        if AttachedName() then
-            if CursorFilled() then pcall(ClearCursor) end
-            SetMoney(job)
-            Mail.attachWay = "pick"
-            return "ok"
-        end
-        pcall(ClearCursor)
-        if p.tries >= ATTACH_TRIES then return "fail", "attach" end
-        Trace(string.format("Anhang noch leer (Versuch %d von %d), nochmal", p.tries, ATTACH_TRIES))
-        p.step, p.at, p.lockUntil = "pick", now + 0.4, nil
-        return "wait"
     end
 end
+Mail.ClearAll = ClearAll
+
+-- Haengt alle Items des Briefs an. way = "use" (Rechtsklick/Benutzen) oder "pick" (aufnehmen, Platz anklicken).
+-- Rueckgabe: Zahl der gefundenen Stapel (fehlende werden uebersprungen)
+local function AttachAll(job, way)
+    local used, found = {}, 0
+    local use = (C_Container and C_Container.UseContainerItem) or _G.UseContainerItem
+    local pickup = (C_Container and C_Container.PickupContainerItem) or _G.PickupContainerItem
+    for i, item in ipairs(job.items or {}) do
+        if i > Mail.MAX_SEND then break end
+        local stack
+        for _, st in ipairs(Mail.BagStacks()) do
+            local k = st.bag .. ":" .. st.slot
+            if st.id == item.id and not used[k] and not st.locked then
+                if st.count == item.count then stack = st break end
+                stack = stack or st
+            end
+        end
+        if stack then
+            used[stack.bag .. ":" .. stack.slot] = true
+            found = found + 1
+            if way == "use" and use then
+                pcall(use, stack.bag, stack.slot)
+            elseif pickup and ClickSendMailItemButton then
+                pcall(pickup, stack.bag, stack.slot)
+                pcall(ClickSendMailItemButton, i)
+                if CursorFilled() then pcall(ClearCursor) end
+            end
+        end
+    end
+    return found
+end
+Mail.AttachAll = AttachAll
 
 local function JobLabel(job)
-    if job.item then
-        local info = Util.GetItem and Util.GetItem(job.item.id)
-        return (info and info.name) or ("#" .. tostring(job.item.id))
+    local first = job.items and job.items[1] or job.item
+    if first then
+        local info = Util.GetItem and Util.GetItem(first.id)
+        local name = (info and info.name) or ("#" .. tostring(first.id))
+        if job.items and #job.items > 1 then name = name .. string.format(" +%d", #job.items - 1) end
+        return name
     end
     return Mail.Money(job.money or 0)
 end
 
--- jobs: { to, subject, body, item = {id,count}, money, cod }
+-- jobs: { to, subject, body, items = { {id,count}, ... bis 12 }, money, cod, manual = true (von Hand: ohne Pausen) }
 function Mail:StartSend(jobs)
     if self.busy then return false, "busy" end
     if not self.open then return false, "closed" end
     if Mail.BoardBusy() then return false, "board" end
     if not jobs or #jobs == 0 then return false, "empty" end
+    -- alte Form (ein Item je Brief) annehmen
+    for _, j in ipairs(jobs) do if j.item and not j.items then j.items = { j.item } end end
     self.send = { jobs = jobs, i = 0, sent = 0, failed = 0, stage = "next", nextAt = 0 }
     self.busy = "send"
     self.driver:Show()
@@ -1101,7 +1114,7 @@ function Mail:FinishSend(reason)
     self.send, self.busy = nil, nil
     if not s then return end
     pcall(ClearCursor)
-    if reason ~= "done" then ClearAttachment() end
+    if reason ~= "done" then ClearAll() end
     Trace(string.format("Senden: Ende (%s), %d von %d gesendet, %d uebersprungen", reason, s.sent, #s.jobs, s.failed))
     if reason == "done" then
         Say(string.format(FW.L.MAIL_SEND_DONE, s.sent, #s.jobs, s.failed > 0 and string.format(FW.L.MAIL_SEND_DONE_FAIL, s.failed) or ""))
@@ -1127,7 +1140,7 @@ function Mail:StepSend()
             s.streak = (s.streak or 0) + 1
             if s.streak >= 3 then s.streak = 0 Mail.gap = math.max(GAP_MIN, Mail.gap * 0.8) end
             s.retry = 0
-            s.stage, s.nextAt = "next", now + Mail.gap
+            s.stage, s.nextAt = "next", now + ((s.current and s.current.manual) and 0 or Mail.gap)
         elseif s.err then
             -- Der Server hat den Brief abgelehnt (meist zu schnell): Pause verdoppeln und denselben Brief nochmal versuchen
             s.retry = (s.retry or 0) + 1
@@ -1137,7 +1150,7 @@ function Mail:StepSend()
             Trace(string.format("Server lehnt ab: Pause jetzt %.2f s, Versuch %d von %d fuer Brief %d", Mail.gap, s.retry, MAX_RETRY, s.i))
             if not s.slowSaid then s.slowSaid = true Say(FW.L.MAIL_SPEED_ADAPT) end
             pcall(ClearCursor)
-            ClearAttachment()
+            ClearAll()
             s.i = s.i - 1
             s.err, s.stage, s.nextAt = false, "next", now + Mail.gap + 0.5
             return
@@ -1163,14 +1176,29 @@ function Mail:StepSend()
         local okc = pcall(SendMail, job.to, job.subject or "", job.body or "")
         if not okc then s.err = true end
     end
-    if s.stage == "prep" then
+    if s.stage == "attach" then
+        -- warten, bis das Spiel die Anhaenge zeigt (keine Pruefschleife: hoechstens 1,5 s, dann wird gesendet, was dran ist)
         local p = s.prep
-        if now < p.at then return end
-        local state, why = PrepStep(p, now)
-        if state == "ok" then
-            Dispatch(p.job)
-        elseif state == "fail" then
-            Fail(p.job, why)
+        local have = AttachedCount()
+        if have >= p.found then
+            Mail.attachWay = p.way
+            SetMoney(p.job)
+            return Dispatch(p.job)
+        end
+        if p.way == "use" and have == 0 and now > p.at + 0.6 and not p.switched then
+            -- Benutzen haengt hier nichts an: aufnehmen und Platz anklicken
+            p.switched, p.way = true, "pick"
+            Trace("Benutzen haengt nichts an, Aufnehmen und Klick")
+            ClearAll()
+            p.found = AttachAll(p.job, "pick")
+            p.at = now
+            return
+        end
+        if now > p.at + 1.5 then
+            if have == 0 then return Fail(p.job, "attach") end
+            Trace(string.format("nur %d von %d Anhaengen da, sende trotzdem", have, p.found))
+            SetMoney(p.job)
+            return Dispatch(p.job)
         end
         return
     end
@@ -1180,13 +1208,22 @@ function Mail:StepSend()
     local job = s.jobs[s.i]
     if not job then return self:FinishSend("done") end
     s.current = job
-    if job.item then
-        s.prep = { job = job, step = "pick", at = now, tries = 0 }
-        s.stage = "prep"
+    if job.items and #job.items > 0 then
+        if not EnsureSendTab() and not s.tabSaid then
+            s.tabSaid = true
+            Trace("Senden-Reiter des Blizzard-Postfachs liess sich nicht aktivieren")
+        end
+        if CursorFilled() then pcall(ClearCursor) end
+        ClearAll()
+        local way = Mail.attachWay or "use"
+        local found = AttachAll(job, way)
+        if found == 0 then return Fail(job, "gone") end
+        s.prep = { job = job, way = way, found = found, at = now }
+        s.stage = "attach"
         FW:Fire("MAIL_STATE")
         return
     end
-    ClearAttachment()
+    ClearAll()
     SetMoney(job)
     Dispatch(job)
 end
@@ -1218,9 +1255,13 @@ function Mail:BuildCompose(form)
     if form.cod and money <= 0 then return nil, "codMoney" end
     local base = Trim(form.subject)
     local jobs = {}
-    local n = math.max(#picks, 1)
+    local per = Mail.MAX_SEND
+    local n = math.max(math.ceil(#picks / per), 1)
+    if form.cod and n > 1 then return nil, "codMany" end
     for i = 1, n do
-        local pick = picks[i]
+        local items = {}
+        for k = (i - 1) * per + 1, math.min(i * per, #picks) do items[#items + 1] = picks[k] end
+        local pick = items[1]
         local subject = base
         if subject == "" then
             local info = pick and Util.GetItem and Util.GetItem(pick.id)
@@ -1233,7 +1274,7 @@ function Mail:BuildCompose(form)
             end
         end
         if n > 1 then subject = string.format(FW.L.MAIL_SUBJECT_ITEM_N, subject, i, n) end
-        local job = { to = to, subject = subject, body = form.body or "", item = pick }
+        local job = { to = to, subject = subject, body = form.body or "", items = items, manual = true }
         if form.cod then
             job.cod = money
         elseif i == 1 and money > 0 then
@@ -1265,8 +1306,17 @@ function Mail:BuildList(entry, reserved)
         surplus = have - (entry.keep or 0) - (#picks + 1) * POSTAGE
         if surplus < 100 then surplus = 0 end
     end
-    for _, p in ipairs(picks) do jobs[#jobs + 1] = { to = entry.name, item = p } end
-    if surplus > 0 then jobs[#jobs + 1] = { to = entry.name, money = surplus } end
+    -- seit 0.4.0: bis zu 12 Items je Brief; der Gold-Ueberschuss kommt in den ersten Brief
+    local per = Mail.MAX_SEND
+    for k = 1, #picks, per do
+        local items = {}
+        for j = k, math.min(k + per - 1, #picks) do items[#items + 1] = picks[j] end
+        jobs[#jobs + 1] = { to = entry.name, items = items }
+    end
+    if surplus > 0 then
+        -- Porto bleibt je Item gerechnet (Retail: 30 Kupfer je Anhang; fuer Forever ungeprueft), lieber etwas Rest lassen
+        if jobs[1] then jobs[1].money = surplus else jobs[#jobs + 1] = { to = entry.name, money = surplus } end
+    end
     local n, stamp = #jobs, Stamp()
     for i, job in ipairs(jobs) do
         job.subject = n > 1 and string.format(FW.L.MAIL_SUBJECT_N, stamp, i, n) or string.format(FW.L.MAIL_SUBJECT_STAMP, stamp)
@@ -1440,6 +1490,7 @@ function Mail:OnInboxUpdate()
 end
 
 function Mail:OnSendSuccess()
+    pcall(Mail.CommitSent, Mail)
     if self.boardSending then
         self.boardSending = nil
         local C = FW.Creator
@@ -1464,6 +1515,7 @@ function Mail:OnSendSuccess()
 end
 
 function Mail:OnSendFailed()
+    self.pendingSent = nil
     local s = self.send
     if s and s.stage == "wait" then s.err = true end
 end
@@ -1508,6 +1560,7 @@ function Mail:OnEnable()
                 if Mail.db then
                     Mail.lastTo = to
                     pcall(Mail.NoteSent, Mail, subject, body)
+                    pcall(Mail.CaptureSend, Mail, to, subject, body)
                 end
             end)
         end

@@ -1018,6 +1018,15 @@ local function BuildSend(parent)
 
     function f.Refresh()
         if BoardRefresh() then return end
+        -- Gegenstaende, die nicht mehr in den Taschen liegen (verschickt), verschwinden aus der Liste (seit 0.4.0)
+        if not Mail.busy and #picks > 0 then
+            local have = {}
+            for _, st in ipairs(Mail.BagStacks()) do have[st.id] = (have[st.id] or 0) + 1 end
+            for i = #picks, 1, -1 do
+                local id = picks[i].id
+                if (have[id] or 0) <= 0 then table.remove(picks, i) else have[id] = have[id] - 1 end
+            end
+        end
         for i, pk in ipairs(picks) do local pk, i = pk, i
             local row = rows[i]
             if not row then
@@ -1056,6 +1065,7 @@ local function BuildSend(parent)
         elseif err == "to" then SetStatus(T("MAIL_SEND_NO_TO"), "textDim")
         elseif err == "self" then SetStatus(T("MAIL_SEND_SELF"), "danger")
         elseif err == "codItem" then SetStatus(T("MAIL_SEND_COD_NEEDS_ITEM"), "danger")
+        elseif err == "codMany" then SetStatus(string.format(T("MAIL_SEND_COD_MANY"), Mail.MAX_SEND), "danger")
         else SetStatus(T("MAIL_SEND_NOTHING"), "textDim") end
         send:SetButtonEnabled(jobs ~= nil and Mail.open and not busy and not boardBusy)
     end
@@ -1075,9 +1085,11 @@ local function BuildSend(parent)
     end)
     -- Jeder verschickte Brief nimmt sein Item gleich aus der Liste; das naechste Item ist dann das naechste in der Reihe
     FW:On("MAIL_JOB_SENT", function(_, job)
-        if not (job and job.item) then return end
+        if not job then return end
+        local gone = {}
+        for _, it in ipairs(job.items or { job.item }) do gone[it] = true end
         for i = #picks, 1, -1 do
-            if picks[i] == job.item then table.remove(picks, i) end
+            if gone[picks[i]] then table.remove(picks, i) end
         end
         if f:IsShown() then f.Refresh() end
     end, OWNER)
@@ -1085,7 +1097,7 @@ local function BuildSend(parent)
         -- Verschickte Anhaenge verschwinden aus der Liste (auch bei teilweisem Erfolg, nicht Verschickte bleiben stehen)
         local wasSent = {}
         for _, job in ipairs(sentJobs or {}) do
-            if job.item then wasSent[job.item] = true end
+            for _, it in ipairs(job.items or { job.item }) do wasSent[it] = true end
         end
         for i = #picks, 1, -1 do
             if wasSent[picks[i]] then table.remove(picks, i) end
@@ -1264,6 +1276,7 @@ function SelectTab(id)
     end
     if Mail.SyncBlizzardTab then Mail.SyncBlizzardTab() end
     if Mail.Skin and Mail.Skin.OnTab then Mail.Skin.OnTab(id) end
+    if Mail.Big and Mail.Big.OnTab then Mail.Big.OnTab(id) end
 end
 
 local function UpdateFooter()
@@ -1489,7 +1502,7 @@ if UI.RegisterSettingsSection then
     UI:RegisterSettingsSection("mail", {
         category = "modules",
         order = 118,
-        height = 280,
+        height = 360,
         build = function(parent)
             local f, stack = UI.CreateSection(parent, T("MAIL_SET_HEADER"))
             local boxes = {}
@@ -1547,25 +1560,40 @@ if UI.RegisterSettingsSection then
             end)
             stack:Add(cleanup, { fit = true, gap = 4 })
             boxes[#boxes + 1] = cleanup
-            local dd
-            dd = UI.CreateDropdown(f, 300, 24, {
-                prefix = T("MAIL_SET_ARCHIVE_DAYS"),
-                getOptions = function()
-                    local o = {}
-                    for _, days in ipairs({ 0, 7, 14, 30, 90 }) do
-                        o[#o + 1] = { value = days, text = days == 0 and T("MAIL_SET_ARCHIVE_OFF") or string.format(T("MAIL_SET_ARCHIVE_N"), days) }
-                    end
-                    return o
-                end,
-                onChange = function(v)
-                    if v ~= nil then
-                        Mail.db.settings.archiveDays = v
-                        Mail:Purge()
-                        dd:SetValue(v)
-                    end
-                end,
-            })
+            local function DaysDropdown(prefix, key, default)
+                local d
+                d = UI.CreateDropdown(f, 300, 24, {
+                    prefix = T(prefix),
+                    getOptions = function()
+                        local o = {}
+                        for _, days in ipairs(Mail.KEEP_DAYS) do
+                            o[#o + 1] = { value = days, text = days == 0 and T("MAIL_SET_ARCHIVE_OFF") or string.format(T("MAIL_SET_ARCHIVE_N"), days) }
+                        end
+                        return o
+                    end,
+                    onChange = function(v)
+                        if v ~= nil then
+                            Mail.db.settings[key] = Mail.ValidDays(v, default)
+                            Mail:Purge()
+                            d:SetValue(Mail.db.settings[key])
+                            FW:Fire("MAIL_ARCHIVE_CHANGED")
+                        end
+                    end,
+                })
+                return d
+            end
+            local dd = DaysDropdown("MAIL_SET_ARCHIVE_DAYS", "archiveDays", 0)
             stack:Add(dd, { gap = 8, height = 24 })
+            local sentBox = UI.CreateCheckbox(f, T("MAIL_SET_SENT"), function()
+                return Mail.db.settings.sentArchive == true
+            end, function(value)
+                Mail.db.settings.sentArchive = value and true or false
+                FW:Fire("MAIL_ARCHIVE_CHANGED")
+            end)
+            stack:Add(sentBox, { fit = true, gap = 8 })
+            boxes[#boxes + 1] = sentBox
+            local sentDD = DaysDropdown("MAIL_SET_SENT_DAYS", "sentDays", 30)
+            stack:Add(sentDD, { gap = 4, height = 24 })
             local archBtn = UI.CreateButton(f, T("MAIL_SET_ARCHIVE_BTN"), 160, 26, function()
                 if Mail.OpenArchive then Mail.OpenArchive(true) end
             end, "default")
@@ -1574,7 +1602,8 @@ if UI.RegisterSettingsSection then
             stack:Add(note, { fit = true, gap = 10 })
             function f.Refresh()
                 for _, cb in ipairs(boxes) do cb:Refresh() end
-                dd:SetValue(Mail.db.settings.archiveDays or 0)
+                dd:SetValue(Mail.ValidDays(Mail.db.settings.archiveDays, 0))
+                sentDD:SetValue(Mail.ValidDays(Mail.db.settings.sentDays, 30))
             end
             stack:Layout()
             return f

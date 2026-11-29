@@ -1,6 +1,6 @@
 # Freewood Mail
 
-**English · Deutsch** — Author: Lacustat · Version 0.3.3 · Interface 16001 (World of Warcraft: Forever)
+**English · Deutsch** — Author: Lacustat · Version 0.4.0 · Interface 16001 (World of Warcraft: Forever)
 
 ## Contents · Inhalt
 - [English](#english)
@@ -35,14 +35,17 @@ An own mailbox window that replaces the normal one when you want it (off by defa
 
 ### Sending
 - Recipient with suggestions from friends, guild and recent recipients – full first and last names supported.
-- Subject, text, items, gold and cash on delivery; several items are sent as several mails one after another, the pace adapts to the server.
+- Subject, text, items, gold and cash on delivery; up to 12 items in one mail like the game, without waiting; more items go out as several mails (cash on delivery: one mail).
 - Drag items from your bags into the drop box; the reagent bag is included.
 
 ### Mailing lists
-- Per character: a name and a list of items, optionally "send automatically when the mailbox opens" and "send gold above …".
+- Per character: a name and a list of items, optionally "send automatically when the mailbox opens" and "send gold above …". 12 items go in one mail.
 
 ### Archive and design
-- Every emptied mail is stored in a searchable archive (retention adjustable).
+- Every emptied mail is stored in a searchable archive "Received".
+- Optional archive "Sent" (off by default): every mail you send – Freewood window, game window, mailing lists, board letters – with recipient, items, gold and cash on delivery.
+- Retention for both: 30, 60, 90, 180 or 365 days or forever.
+- Large view: the rectangle button at the top right switches to three columns (folders, list, content); the button with two rectangles switches back.
 - Mailbox design: normal or the "Legion der Affen" wooden design, or automatic.
 
 ### Commands
@@ -69,14 +72,17 @@ Ein eigenes Briefkastenfenster, das den normalen ersetzt, wenn du es willst (sta
 
 ### Senden
 - Empfänger mit Vorschlägen aus Freunden, Gilde und letzten Empfängern – Vor- und Nachname werden unterstützt.
-- Betreff, Text, Gegenstände, Gold und Nachnahme; mehrere Gegenstände gehen als mehrere Briefe nacheinander raus, das Tempo passt sich dem Server an.
+- Betreff, Text, Gegenstände, Gold und Nachnahme; bis zu 12 Gegenstände in einem Brief wie im Spiel, ohne Warten; mehr gehen als mehrere Briefe raus (Nachnahme: ein Brief).
 - Gegenstände aus den Taschen in das Ablagefeld ziehen; die Reagenzientasche ist dabei.
 
 ### Versandlisten
-- Je Charakter: ein Name und eine Liste von Gegenständen, auf Wunsch „beim Öffnen des Briefkastens automatisch senden“ und „Gold über … senden“.
+- Je Charakter: ein Name und eine Liste von Gegenständen, auf Wunsch „beim Öffnen des Briefkastens automatisch senden“ und „Gold über … senden“. 12 Gegenstände kommen in einen Brief.
 
 ### Archiv und Design
-- Jeder geleerte Brief landet in einem durchsuchbaren Archiv (Aufbewahrung einstellbar).
+- Jeder geleerte Brief landet im durchsuchbaren Archiv „Eingang“.
+- Auf Wunsch Archiv „Gesendet“ (standardmäßig aus): jeder Brief, den du schickst – Freewood-Fenster, Spiel-Fenster, Mailinglisten, Brett-Briefe – mit Empfänger, Gegenständen, Gold und Nachnahme.
+- Aufbewahrung für beide: 30, 60, 90, 180 oder 365 Tage oder für immer.
+- Große Ansicht: der Knopf mit dem Rechteck oben rechts schaltet auf drei Spalten (Ordner, Liste, Inhalt); der Knopf mit zwei Rechtecken schaltet zurück.
 - Briefkasten-Design: normal oder das Holz-Design „Legion der Affen“, oder automatisch.
 
 ### Befehle

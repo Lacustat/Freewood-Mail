@@ -28,6 +28,8 @@ local parts          -- unsere Zusatzteile
 local active = false
 
 function S.Wanted()
+    -- grosse Ansicht (MailBig.lua): das Rahmenbild hat eine feste Groesse, darum dort das normale Aussehen
+    if Mail.db and Mail.db.settings and Mail.db.settings.big then return false end
     local mode = Mail.db and Mail.db.settings and Mail.db.settings.skin or "auto"
     if mode == "legion" then return true end
     if mode == "normal" then return false end
@@ -187,9 +189,11 @@ function S.Apply()
     local mode = Mail.db and Mail.db.settings and Mail.db.settings.skin or "auto"
     ui.window.fwPlankMode = (mode == "legion") and "on" or (mode == "normal") and "off" or nil
     if UI.LegionSkin then UI.LegionSkin.Refresh() end
-    if not fresh and on == active and ui.window:GetWidth() == (on and WL or ui.W) then return end
-    active = on
-    pcall(Layout, on)
+    if fresh or on ~= active or ui.window:GetWidth() ~= (on and WL or ui.W) then
+        active = on
+        pcall(Layout, on)
+    end
+    if Mail.Big and Mail.Big.After then pcall(Mail.Big.After) end
     if ui.window:IsShown() and ui.panes[ui.current()] and ui.panes[ui.current()].Refresh then
         pcall(ui.panes[ui.current()].Refresh)
     end
