@@ -1,0 +1,5 @@
+package-as: Freewood-Mail
+
+ignore:
+  - tests
+  - CHANGELOG.md
