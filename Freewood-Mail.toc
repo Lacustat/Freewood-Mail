@@ -6,6 +6,7 @@
 ## Version: 0.4.0
 ## Dependencies: Freewood-Core
 ## OptionalDeps: Freewood-Creator, Freewood-Brett
+## X-Curse-Project-ID: 1833597
 ## X-Wago-ID: rN4r7vKD
 
 Locales.lua
